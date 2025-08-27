@@ -5,9 +5,9 @@ import csv
 url = "https://www.inmuebles24.com/departamentos-en-renta-de-26000-a-70000-pesos-q-narvarte.html"
 
 
-async def scrapper():
+def scrapper():
 
-    await extract(url)
+    extract(url)
 
     # with open("output.csv", "w", newline="", encoding="utf-8") as csvfile:
     #     csvwriter = csv.writer(csvfile)
