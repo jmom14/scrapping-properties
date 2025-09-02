@@ -1,46 +1,51 @@
 from playwright.sync_api import sync_playwright
 from playwright.async_api import async_playwright, Playwright
-
+import time
 import utils
 import json
 
-price_element_class = "postingPrices-module__price"
-main_container_class = "postingsList-module__card-container"
-location_element_class = "postingLocations-module__location-text"
-address_element_class = "postingLocations-module__location-address"
-new_page_container_element_class = "postingCard-module__posting-top"
-extras_element_class = "postingMainFeatures-module__posting-main-features-block"
 
-base_url = "https://www.inmuebles24.com"
+BASE_URL = "https://www.inmuebles24.com"
 
 
 def run(playright, url):
-    chrome = playright.chromium
-    browser = chrome.launch(headless=False)
-
-    page = browser.new_page()
-    page.set_extra_http_headers(
-        {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
-        }
+    browser = playright.chromium.launch(
+        headless=False,
+        args=[
+            "--disable-blink-features=AutomationControlled",
+            "--no-sandbox",
+            "--disable-infobars",
+            "--disable-dev-shm-usage",
+            "--disable-blink-features",
+            "--disable-extensions",
+        ],
     )
+    context = browser.new_context()
+    page = context.new_page()
+
     page.route("**/*.{png,jpg,jpeg}", lambda route: route.abort())
-    page.goto(url)
-    page.wait_for_selector("#root", timeout=10000)
+    page.goto(url, wait_until="domcontentloaded")
+
+    time.sleep(2)
+
+    pages_count = 1
+    items = []
 
     while True:
+        time.sleep(2)
+
         links = page.locator(
             "div.postingsList-module__postings-container "
             "div.postingCardLayout-module__posting-card-layout"
         ).all()
 
         for link in links:
-            p = browser.new_page(base_url=base_url)
+            p = browser.new_page(base_url=BASE_URL)
             url = link.get_attribute("data-to-posting")
+
             if url and url is not None:
                 p.route("**/*.{png,jpg,jpeg}", lambda route: route.abort())
-                p.goto(url)
+                p.goto(url, wait_until="domcontentloaded")
             else:
                 p.close()
 
@@ -51,32 +56,36 @@ def run(playright, url):
             )
             try:
                 data = json.loads(json_data)
+                item = {}
+                price = utils.extract_numbers(
+                    p.query_selector(".price-value span span").text_content()
+                )
+                item = get_data(data, price, BASE_URL + url)
+                items.append(item)
             except json.decoder.JSONDecodeError:
                 print("Item skkipped due to JSON decode error")
                 continue
             p.close()
 
-        button = page.locator("a[data-qa='PAGING_NEXT']")
-        exist_next_page = button.is_visible()
+        button_next = page.query_selector("a[data-qa='PAGING_NEXT']")
 
-        if not exist_next_page:
-            break
+        if button_next:
+            pages_count += 1
+            page.click("a[data-qa='PAGING_NEXT']")
         else:
-            box = button.bounding_box()
-            if box:
-                center_x = box["x"] + box["width"] / 2
-                center_y = box["y"] + box["height"] / 2
-                position = {"x": center_x, "y": center_y}
-                page.locator("a[data-qa='PAGING_NEXT']").click(
-                    position=position, force=True
-                )
+            print(f"Navigated {pages_count} pages ")
+            break
 
+    context.close()
     browser.close()
 
+    return items
 
-def get_data(data, url):
+
+def get_data(data, price, url):
     item = {}
 
+    item["price"] = price
     item["rooms"] = data.get("numberOfRooms")
     item["size"] = data.get("floorSize", {}).get("value")
     item["bathrooms"] = data.get("numberOfBathroomsTotal")
@@ -95,4 +104,5 @@ def get_data(data, url):
 def extract(url):
 
     with sync_playwright() as playright:
-        run(playright, url)
+        items = run(playright, url)
+        return items
